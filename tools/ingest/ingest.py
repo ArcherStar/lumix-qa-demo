@@ -1,0 +1,110 @@
+import argparse
+import json
+import pathlib
+
+import pymupdf
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+NL = chr(10)
+CHUNK_LIMIT = 450
+SPARSE_LIMIT = 60
+ZOOM = 2.5
+
+
+def page_lines(text, page_no):
+    lines = [x.strip() for x in text.split(NL)]
+    lines = [x for x in lines if x]
+    heading = lines[0] if lines else ''
+    body = lines[1:] if lines else []
+    body = [x for x in body if not (x.isdigit() and int(x) == page_no)]
+    return heading, body
+
+
+def paragraphs(lines):
+    paras = []
+    step = None
+    for ln in lines:
+        if ln.isdigit() and len(ln) <= 2:
+            step = ln
+            continue
+        starts_new = (step is not None) or (ln[0] in '≥•') or (not paras) or paras[-1].endswith(('。', ':', '：'))
+        if ln[0] == '≥':
+            ln = '• ' + ln[1:].lstrip()
+        if step is not None:
+            ln = step + '. ' + ln
+            step = None
+        if starts_new:
+            paras.append(ln)
+        else:
+            sep = ' ' if (paras[-1][-1].isascii() and ln[0].isascii()) else ''
+            paras[-1] += sep + ln
+    return paras
+
+
+def chunk_paras(paras):
+    out = []
+    cur = ''
+    for p in paras:
+        if cur and len(cur) + len(p) > CHUNK_LIMIT:
+            out.append(cur)
+            cur = ''
+        cur = (cur + NL + p) if cur else p
+    if cur:
+        out.append(cur)
+    return out
+
+
+def ingest(pid, info, args):
+    out = ROOT / 'web' / 'public' / 'data' / pid
+    (out / 'pages').mkdir(parents=True, exist_ok=True)
+    chunks, docs, sparse, toc_pages = [], [], [], []
+    for di, fn in enumerate(info['files']):
+        doc = pymupdf.open(ROOT / 'Manual' / fn)
+        docs.append({'file': fn, 'pages': len(doc)})
+        for i, page in enumerate(doc):
+            if args.limit and i >= args.limit:
+                break
+            no = i + 1
+            label = page.get_label() or str(no)
+            heading, body = page_lines(page.get_text(), no)
+            if heading == '目录':
+                toc_pages.append(no)
+                continue
+            paras = paragraphs(body)
+            total = sum(len(p) for p in paras)
+            if total < SPARSE_LIMIT:
+                sparse.append({'doc': di, 'page': no, 'chars': total, 'images': len(page.get_images())})
+            for k, text in enumerate(chunk_paras(paras)):
+                chunks.append({'id': f'{di}-{no}-{k}', 'doc': di, 'page': no, 'label': label, 'heading': heading, 'text': text})
+            if args.images:
+                img = out / 'pages' / f'{di}_{no:04d}.webp'
+                if args.force or not img.exists():
+                    from PIL import Image
+                    pix = page.get_pixmap(matrix=pymupdf.Matrix(ZOOM, ZOOM), alpha=False)
+                    Image.frombytes('RGB', (pix.width, pix.height), pix.samples).save(img, 'WEBP', quality=70, method=6)
+    index = {'product': pid, 'name': info.get('name', pid), 'version': info.get('version', ''), 'date': info.get('date', ''), 'docs': docs, 'chunks': chunks}
+    (out / 'index.json').write_text(json.dumps(index, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    report = {'product': pid, 'chunks': len(chunks), 'toc_pages_skipped': toc_pages, 'sparse_pages': sparse}
+    (ROOT / 'reports').mkdir(exist_ok=True)
+    (ROOT / 'reports' / f'ingest_{pid}.json').write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
+    lens = [len(c['text']) for c in chunks]
+    print(pid, 'docs', docs, 'chunks', len(chunks), 'avg_len', sum(lens) // max(1, len(lens)), 'max_len', max(lens or [0]))
+    print('toc pages skipped:', len(toc_pages), 'sparse pages:', len(sparse))
+    print('index.json bytes:', (out / 'index.json').stat().st_size)
+
+
+def main():
+    pymupdf.TOOLS.mupdf_display_errors(False)
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--product')
+    ap.add_argument('--images', action='store_true')
+    ap.add_argument('--force', action='store_true')
+    ap.add_argument('--limit', type=int, default=0)
+    args = ap.parse_args()
+    products = json.loads((ROOT / 'Manual' / 'products.json').read_text(encoding='utf-8'))
+    for pid in ([args.product] if args.product else list(products)):
+        ingest(pid, products[pid], args)
+
+
+if __name__ == '__main__':
+    main()

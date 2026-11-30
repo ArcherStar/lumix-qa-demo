@@ -1,0 +1,11 @@
+.venv/
+node_modules/
+.dev.vars
+.env
+.DS_Store
+reports/
+dist/
+.wrangler/
+__pycache__/
+.env.local
+Manual/

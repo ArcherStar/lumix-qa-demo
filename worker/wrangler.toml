@@ -1,0 +1,22 @@
+name = "lumix-qa-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+# 部署前改成中转站的 OpenAI 兼容地址（含 /v1），之后换 DeepSeek 官方只改这里和 MODEL
+UPSTREAM_BASE_URL = "https://www.hudawanghuge.com/v1"
+MODEL = "gpt-5.6-terra"
+# 页面部署后改成 GitHub Pages 的域名，例如 https://用户名.github.io
+ALLOWED_ORIGIN = "*"
+# 以下计数的是对中转站的调用次数，一次提问约消耗 2 次
+DAILY_LIMIT = "6000"
+IP_PER_MIN = "20"
+IP_PER_DAY = "400"
+
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "Limiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Limiter"]
