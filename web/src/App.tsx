@@ -22,6 +22,48 @@ interface Answer {
   uncited: boolean
 }
 
+interface View {
+  query: string
+  hits: Hit[] | null
+  answer: Answer | null
+  note: string
+}
+
+interface HistoryItem {
+  q: string
+  ts: number
+  answer: Answer
+}
+
+const HISTORY_KEY = 'lumix-qa-history-v1'
+const HISTORY_MAX = 30
+const EMPTY_VIEW: View = { query: '', hits: null, answer: null, note: '' }
+
+function isHistoryItem(x: unknown): x is HistoryItem {
+  if (!x || typeof x !== 'object') return false
+  const o = x as Record<string, unknown>
+  if (typeof o.q !== 'string' || typeof o.ts !== 'number' || !o.answer || typeof o.answer !== 'object') return false
+  const a = o.answer as Record<string, unknown>
+  return typeof a.text === 'string' && Array.isArray(a.sources) && Array.isArray(a.cited)
+}
+
+function loadHistory(): HistoryItem[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') as unknown
+    return Array.isArray(v) ? v.filter(isHistoryItem).slice(0, HISTORY_MAX) : []
+  } catch {
+    return []
+  }
+}
+
+function saveHistory(list: HistoryItem[]) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(list))
+  } catch {
+    // 存储已满或被禁用时忽略，不影响问答
+  }
+}
+
 function checkAnswer(raw: string, sources: Source[]): { text: string; cited: number[]; uncited: boolean } | null {
   const t = raw.trim()
   if (t.startsWith(NOT_FOUND)) return { text: NOT_FOUND, cited: [], uncited: false }
@@ -46,6 +88,8 @@ export default function App() {
   const [note, setNote] = useState('')
   const [copied, setCopied] = useState(false)
   const [viewer, setViewer] = useState<{ doc: number; page: number } | null>(null)
+  const [saved, setSaved] = useState<Record<Mode, View>>({ qa: EMPTY_VIEW, search: EMPTY_VIEW })
+  const [history, setHistory] = useState<HistoryItem[]>(loadHistory)
 
   useEffect(() => {
     Promise.all([
@@ -66,6 +110,39 @@ export default function App() {
     setAnswer(null)
     setNote('')
     setCopied(false)
+  }
+
+  function switchMode(next: Mode) {
+    if (next === mode || busy) return
+    const target = saved[next]
+    setSaved({ ...saved, [mode]: { query, hits, answer, note } })
+    setMode(next)
+    setQuery(target.query)
+    setHits(target.hits)
+    setAnswer(target.answer)
+    setNote(target.note)
+    setCopied(false)
+  }
+
+  function addHistory(q: string, a: Answer) {
+    setHistory((prev) => {
+      const next = [{ q, ts: Date.now(), answer: a }, ...prev.filter((h) => h.q !== q)].slice(0, HISTORY_MAX)
+      saveHistory(next)
+      return next
+    })
+  }
+
+  function openHistory(h: HistoryItem) {
+    setQuery(h.q)
+    setHits(null)
+    setAnswer(h.answer)
+    setNote('')
+    setCopied(false)
+  }
+
+  function clearHistory() {
+    setHistory([])
+    saveHistory([])
   }
 
   function runSearch() {
@@ -106,6 +183,7 @@ export default function App() {
         return
       }
       setAnswer({ ...checked, sources })
+      addHistory(q, { ...checked, sources })
     } catch (e) {
       setHits(fallback)
       setNote(describeError(e) + '，已改为显示说明书原文')
@@ -161,8 +239,8 @@ export default function App() {
         <div className="meta">说明书版本：{index?.version || '未标注'} {index?.date}</div>
       </header>
       <div className="tabs">
-        <button className={mode === 'qa' ? 'on' : ''} onClick={() => { setMode('qa'); reset() }}>问答</button>
-        <button className={mode === 'search' ? 'on' : ''} onClick={() => { setMode('search'); reset() }}>搜索</button>
+        <button className={mode === 'qa' ? 'on' : ''} disabled={busy} onClick={() => switchMode('qa')}>问答</button>
+        <button className={mode === 'search' ? 'on' : ''} disabled={busy} onClick={() => switchMode('search')}>搜索</button>
       </div>
       <div className="bar">
         <input
@@ -173,6 +251,19 @@ export default function App() {
         />
         <button onClick={submit} disabled={!engine || busy}>{busy ? '思考中…' : mode === 'qa' ? '提问' : '搜索'}</button>
       </div>
+      {mode === 'qa' && history.length > 0 && (
+        <details className="history">
+          <summary>最近提问（{history.length}）</summary>
+          <ul>
+            {history.map((h, i) => (
+              <li key={h.ts + '-' + i}>
+                <button className="ghost" onClick={() => openHistory(h)}>{h.q}</button>
+              </li>
+            ))}
+          </ul>
+          <button className="ghost" onClick={clearHistory}>清空记录</button>
+        </details>
+      )}
       {error && <p className="err">加载失败：{error}</p>}
       {!index && !error && <p>正在加载说明书索引…</p>}
       {note && <p className="note">{note}</p>}
