@@ -56,23 +56,40 @@ function parseSnippets(v: unknown): Snippet[] | null {
 
 async function callUpstream(env: Env, system: string, user: string, maxTokens: number): Promise<string> {
   const base = env.UPSTREAM_BASE_URL.replace(/\/+$/, '')
-  const res = await fetch(base + '/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.UPSTREAM_API_KEY },
-    body: JSON.stringify({
-      model: env.MODEL,
-      temperature: 0.1,
-      max_tokens: maxTokens,
-      stream: false,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    }),
+  const body = JSON.stringify({
+    model: env.MODEL,
+    temperature: 0.1,
+    max_tokens: maxTokens,
+    stream: false,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
   })
-  if (!res.ok) throw new Error('upstream ' + res.status)
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] }
-  return data.choices?.[0]?.message?.content?.trim() ?? ''
+  let lastErr = 'unknown'
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt))
+    try {
+      const res = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.UPSTREAM_API_KEY },
+        body,
+      })
+      if (res.ok) {
+        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] }
+        const text = data.choices?.[0]?.message?.content?.trim() ?? ''
+        if (text) return text
+        lastErr = 'empty'
+        continue
+      }
+      lastErr = 'status ' + res.status
+      if (res.status < 500 && res.status !== 429) break
+    } catch (e) {
+      lastErr = 'network ' + String(e).slice(0, 80)
+    }
+  }
+  console.log('upstream failed: ' + lastErr)
+  throw new Error('upstream ' + lastErr)
 }
 
 function parseKeywords(raw: string): string[] {
