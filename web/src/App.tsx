@@ -5,23 +5,126 @@ import { ApiError, askAnswer, askRewrite, describeError } from './api'
 
 const PRODUCT_KEY = 'lumix_qa_product'
 
+type ProductCategory = 'camera' | 'lens'
+type CategoryFilter = 'all' | ProductCategory
+type MountFilter = 'all' | 'L' | 'M43' | 'fixed'
+
 interface ProductInfo {
   id: string
   name: string
   model: string
+  category?: ProductCategory
+  mount?: string
+  series?: string
+  aliases?: string[]
+  version?: string
+  date?: string
   pages: number
 }
 
-const FALLBACK_PRODUCTS: ProductInfo[] = [{ id: 's5m2', name: '松下 LUMIX S5M2', model: 'DC-S5M2', pages: 849 }]
+const FALLBACK_PRODUCTS: ProductInfo[] = [
+  {
+    id: 's5m2',
+    name: '松下 LUMIX S5M2',
+    model: 'DC-S5M2',
+    category: 'camera',
+    mount: 'L',
+    series: 'LUMIX S 全画幅',
+    aliases: ['DC-S5M2', 'S5M2', 'S5II'],
+    pages: 849,
+  },
+]
 const BASE = import.meta.env.BASE_URL
 const NOT_FOUND = '说明书中未找到相关内容'
 const MAX_SOURCES = 4
-const QUICK_QUESTIONS = [
-  '录视频没声音怎么办',
-  '怎么连接手机传照片',
-  '对焦不上怎么排查',
-  '如何恢复出厂设置',
-]
+const QUICK_QUESTIONS_BY_CATEGORY: Record<ProductCategory, string[]> = {
+  camera: [
+    '录视频没声音怎么办',
+    '怎么连接手机传照片',
+    '对焦不上怎么排查',
+    '如何恢复出厂设置',
+  ],
+  lens: [
+    '镜头防抖 O.I.S. 怎么开关',
+    'AF 和 MF 对焦模式怎么切换',
+    '滤镜口径和最近对焦距离是多少',
+    '镜头防尘防溅与保养注意事项',
+  ],
+}
+
+function normalizeProduct(p: ProductInfo): Required<Pick<ProductInfo, 'id' | 'name' | 'model' | 'category' | 'mount' | 'series' | 'aliases' | 'pages'>> & {
+  version: string
+  date: string
+} {
+  const upper = (p.model || '').toUpperCase()
+  const inferredCategory: ProductCategory =
+    p.category === 'lens' || p.category === 'camera'
+      ? p.category
+      : /^(S|H)-[A-Z0-9]+$/.test(upper) || p.name.includes('镜头')
+        ? 'lens'
+        : 'camera'
+  const inferredMount =
+    p.mount ??
+    (/^DC-S[0-9]|^S-[A-Z0-9]+$/.test(upper)
+      ? 'L'
+      : /^(DC|DMC)-(G|GH|GX|GF|GM|BGH)|^H-[A-Z0-9]+$/.test(upper)
+        ? 'M43'
+        : /^(DC|DMC)-(LX|FZ|TZ|ZS)/.test(upper)
+          ? 'fixed'
+          : '')
+  const inferredSeries =
+    p.series ||
+    (inferredCategory === 'lens'
+      ? inferredMount === 'L'
+        ? 'LUMIX S 镜头'
+        : inferredMount === 'M43'
+          ? 'LUMIX G / LEICA DG 镜头'
+          : 'LUMIX 镜头'
+      : inferredMount === 'L'
+        ? 'LUMIX S 全画幅'
+        : inferredMount === 'M43'
+          ? 'LUMIX G 微单'
+          : inferredMount === 'fixed'
+            ? 'LUMIX 固定镜头'
+            : 'LUMIX 相机')
+  return {
+    id: p.id,
+    name: p.name,
+    model: p.model,
+    category: inferredCategory,
+    mount: inferredMount,
+    series: inferredSeries,
+    aliases: Array.isArray(p.aliases) ? p.aliases : [],
+    version: p.version ?? '',
+    date: p.date ?? '',
+    pages: p.pages,
+  }
+}
+
+function mountLabel(mount: string): string {
+  if (mount === 'L') return 'L 卡口'
+  if (mount === 'M43') return 'M43 卡口'
+  if (mount === 'fixed') return '固定镜头'
+  return ''
+}
+
+function categoryLabel(category: ProductCategory): string {
+  return category === 'lens' ? '镜头' : '相机'
+}
+
+function readInitialProductId(): string {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('product')?.trim()
+    if (fromUrl) return fromUrl
+  } catch {
+    // 忽略
+  }
+  try {
+    return localStorage.getItem(PRODUCT_KEY) || 's5m2'
+  } catch {
+    return 's5m2'
+  }
+}
 
 type Mode = 'qa' | 'search'
 
@@ -107,13 +210,11 @@ export default function App() {
   const [saved, setSaved] = useState<Record<Mode, View>>({ qa: EMPTY_VIEW, search: EMPTY_VIEW })
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory)
   const [products, setProducts] = useState<ProductInfo[]>(FALLBACK_PRODUCTS)
-  const [productId, setProductId] = useState<string>(() => {
-    try {
-      return localStorage.getItem(PRODUCT_KEY) || 's5m2'
-    } catch {
-      return 's5m2'
-    }
-  })
+  const [productId, setProductId] = useState<string>(readInitialProductId)
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all')
+  const [mountFilter, setMountFilter] = useState<MountFilter>('all')
+  const [catalogSearch, setCatalogSearch] = useState('')
+  const [catalogOpen, setCatalogOpen] = useState(true)
   const [indexes, setIndexes] = useState<Record<string, ManualIndex>>({})
   const index = indexes[productId] ?? null
 
@@ -145,10 +246,25 @@ export default function App() {
       .catch((e) => setError(String(e)))
   }, [productId, indexes])
 
+  const catalog = useMemo(() => products.map(normalizeProduct), [products])
+  const cameraCount = useMemo(() => catalog.filter((p) => p.category === 'camera').length, [catalog])
+  const lensCount = useMemo(() => catalog.filter((p) => p.category === 'lens').length, [catalog])
+  const filteredCatalog = useMemo(() => {
+    const kw = catalogSearch.trim().toLowerCase()
+    return catalog.filter((p) => {
+      if (categoryFilter !== 'all' && p.category !== categoryFilter) return false
+      if (mountFilter !== 'all' && p.mount !== mountFilter) return false
+      if (!kw) return true
+      const hay = [p.name, p.model, p.id, p.series, mountLabel(p.mount), ...p.aliases].join(' ').toLowerCase()
+      return hay.includes(kw)
+    })
+  }, [catalog, categoryFilter, mountFilter, catalogSearch])
+
   const engine = useMemo(() => (index ? new Bm25Index(index.chunks) : null), [index])
-  const current = products.find((x) => x.id === productId) ?? products[0]
+  const current = catalog.find((x) => x.id === productId) ?? catalog[0]
+  const quickQuestions = QUICK_QUESTIONS_BY_CATEGORY[current.category]
   const productHistory = history.filter((h) => (h.p ?? 's5m2') === productId)
-  const totalPages = index?.docs.reduce((sum, d) => sum + d.pages, 0) ?? 0
+  const totalPages = index?.docs.reduce((sum, d) => sum + d.pages, 0) ?? current.pages
   const viewerMaxPages = index?.docs[viewer?.doc ?? 0]?.pages ?? 0
 
   useEffect(() => {
@@ -181,6 +297,13 @@ export default function App() {
     setProductId(id)
     try {
       localStorage.setItem(PRODUCT_KEY, id)
+    } catch {
+      // 忽略
+    }
+    try {
+      const url = new URL(window.location.href)
+      url.searchParams.set('product', id)
+      window.history.replaceState(null, '', url.toString())
     } catch {
       // 忽略
     }
@@ -218,8 +341,11 @@ export default function App() {
   }
 
   function clearHistory() {
-    setHistory([])
-    saveHistory([])
+    setHistory((prev) => {
+      const next = prev.filter((h) => (h.p ?? 's5m2') !== productId)
+      saveHistory(next)
+      return next
+    })
   }
 
   function runSearch(overrideQuery?: string) {
@@ -293,9 +419,9 @@ export default function App() {
     if (q && engine) {
       const r = engine.search(q, 8, syn)
       setAnswer(null)
-      setNote('')
+      setNote(r.hits.length > 0 && !r.confident ? '相关度较低，以下结果仅供参考，请核对原文' : '')
       setCopied(false)
-      setHits(r.confident ? r.hits : [])
+      setHits(r.hits)
     } else {
       reset()
     }
@@ -348,34 +474,216 @@ export default function App() {
                 <span className="rec-dot" aria-hidden="true" />
                 LUMIX
               </span>
-              <span className="model-badge">{current.model}</span>
+              <span className="model-badge">全系相机与镜头资料库</span>
             </div>
-            <h1>松下 LUMIX 说明书智能问答助手</h1>
+            <h1>松下 LUMIX 相机与镜头说明书中心</h1>
           </div>
           <div className="meta-panel">
-            <div className={`status-pill ${error ? 'is-error' : index ? 'is-ready' : 'is-loading'}`}>
-              <span className="status-dot" aria-hidden="true" />
-              <span>{error ? '索引异常' : index ? `已就绪 · ${totalPages} 页` : '加载索引中'}</span>
+            <div className="library-pills">
+              <span className="library-stat">
+                已收录 {catalog.length} 款（相机 {cameraCount} · 镜头 {lensCount}）
+              </span>
+              <div className={`status-pill ${error ? 'is-error' : index ? 'is-ready' : 'is-loading'}`}>
+                <span className="status-dot" aria-hidden="true" />
+                <span>{error ? '索引异常' : index ? `${current.model} · 已就绪` : `${current.model} · 加载中`}</span>
+              </div>
             </div>
             <div className="meta">
-              说明书版本：{index?.version || '完整指南'}
-              {index?.date ? ` · ${index.date}` : ''}
+              当前文档：{current.name}（{totalPages} 页{index?.version || current.version ? ` · ${index?.version || current.version}` : ''}）
             </div>
           </div>
         </div>
       </header>
 
       <main className="app">
+        <section className="catalog-card" aria-label="松下相机与镜头说明书目录">
+          <div className="catalog-head">
+            <div className="catalog-title-block">
+              <div className="catalog-title-row">
+                <h2>产品说明书目录</h2>
+                <span className="catalog-count">{catalog.length} 本已收录</span>
+              </div>
+              <p className="catalog-sub">支持松下 LUMIX 全系相机与镜头说明书，按类别、卡口或型号快速切换</p>
+            </div>
+            <button
+              type="button"
+              className="ghost catalog-toggle"
+              onClick={() => setCatalogOpen((o) => !o)}
+              aria-expanded={catalogOpen}
+            >
+              {catalogOpen ? '收起目录' : '展开全部产品'}
+            </button>
+          </div>
+
+          {catalogOpen && (
+            <div className="catalog-body">
+              <div className="catalog-toolbar">
+                <div className="category-tabs" role="tablist" aria-label="产品分类">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={categoryFilter === 'all'}
+                    className={categoryFilter === 'all' ? 'on' : ''}
+                    onClick={() => setCategoryFilter('all')}
+                  >
+                    全部 <span className="tab-num">{catalog.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={categoryFilter === 'camera'}
+                    className={categoryFilter === 'camera' ? 'on' : ''}
+                    onClick={() => setCategoryFilter('camera')}
+                  >
+                    微单相机 <span className="tab-num">{cameraCount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={categoryFilter === 'lens'}
+                    className={categoryFilter === 'lens' ? 'on' : ''}
+                    onClick={() => {
+                      setCategoryFilter('lens')
+                      if (mountFilter === 'fixed') setMountFilter('all')
+                    }}
+                  >
+                    LUMIX 镜头 <span className="tab-num">{lensCount}</span>
+                  </button>
+                </div>
+
+                <div className="catalog-search-wrap">
+                  <svg className="catalog-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                  </svg>
+                  <input
+                    type="text"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="筛选型号或名称（如 S5M2、GH7、S-R2060）"
+                    aria-label="筛选产品型号"
+                  />
+                  {catalogSearch && (
+                    <button
+                      type="button"
+                      className="clear-input small"
+                      onClick={() => setCatalogSearch('')}
+                      aria-label="清空型号筛选"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="mount-row" aria-label="卡口与系列筛选">
+                <span className="mount-label">卡口 / 类型：</span>
+                <button
+                  type="button"
+                  className={`mount-chip ${mountFilter === 'all' ? 'on' : ''}`}
+                  onClick={() => setMountFilter('all')}
+                >
+                  全部
+                </button>
+                <button
+                  type="button"
+                  className={`mount-chip ${mountFilter === 'L' ? 'on' : ''}`}
+                  onClick={() => setMountFilter('L')}
+                >
+                  L 卡口（全画幅）
+                </button>
+                <button
+                  type="button"
+                  className={`mount-chip ${mountFilter === 'M43' ? 'on' : ''}`}
+                  onClick={() => setMountFilter('M43')}
+                >
+                  M43 卡口（G/GH）
+                </button>
+                {categoryFilter !== 'lens' && (
+                  <button
+                    type="button"
+                    className={`mount-chip ${mountFilter === 'fixed' ? 'on' : ''}`}
+                    onClick={() => setMountFilter('fixed')}
+                  >
+                    固定镜头相机
+                  </button>
+                )}
+              </div>
+
+              {filteredCatalog.length > 0 ? (
+                <div className="product-grid" role="listbox" aria-label="选择要查阅的说明书">
+                  {filteredCatalog.map((item) => {
+                    const active = item.id === productId
+                    const mLabel = mountLabel(item.mount)
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        disabled={busy}
+                        className={`product-card ${active ? 'is-active' : ''}`}
+                        onClick={() => changeProduct(item.id)}
+                      >
+                        <div className="product-card-top">
+                          <span className={`cat-tag is-${item.category}`}>{categoryLabel(item.category)}</span>
+                          {mLabel && <span className="mount-tag">{mLabel}</span>}
+                          {active && <span className="active-tag">当前查阅</span>}
+                        </div>
+                        <div className="product-card-name">{item.name}</div>
+                        <div className="product-card-meta">
+                          <span className="product-card-model">{item.model}</span>
+                          <span>·</span>
+                          <span>{item.pages} 页</span>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="catalog-empty">
+                  <div className="catalog-empty-title">
+                    {catalogSearch.trim()
+                      ? `未在已收录说明书中找到“${catalogSearch.trim()}”`
+                      : categoryFilter === 'lens'
+                        ? '暂未导入松下 LUMIX 镜头说明书'
+                        : '当前筛选条件下暂无已收录产品'}
+                  </div>
+                  <p className="catalog-empty-desc">
+                    将对应型号的官方说明书 PDF 放入项目 Manual/ 目录并运行索引脚本，系统会自动识别相机 / 镜头与卡口并加入此处。
+                  </p>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => {
+                      setCategoryFilter('all')
+                      setMountFilter('all')
+                      setCatalogSearch('')
+                    }}
+                  >
+                    查看全部已收录产品（{catalog.length}）
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
         <section className="console-card" aria-label="说明书查询控制台">
-          <div className="product-row">
-            <label htmlFor="product-select">选择机型</label>
-            <select id="product-select" value={productId} disabled={busy} onChange={(e) => changeProduct(e.target.value)}>
-              {products.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
+          <div className="active-product-bar">
+            <div className="active-product-info">
+              <span className="active-label">当前说明书</span>
+              <span className={`cat-tag is-${current.category}`}>{categoryLabel(current.category)}</span>
+              <strong className="active-name">{current.name}</strong>
+              <span className="active-code">{current.model}</span>
+              {mountLabel(current.mount) && <span className="mount-tag">{mountLabel(current.mount)}</span>}
+              <span className="active-pages">{totalPages} 页</span>
+            </div>
+            {!catalogOpen && (
+              <button type="button" className="ghost" onClick={() => setCatalogOpen(true)}>
+                切换相机 / 镜头
+              </button>
+            )}
           </div>
 
           <div className="console-head">
@@ -414,7 +722,15 @@ export default function App() {
               </svg>
               <input
                 value={query}
-                placeholder={mode === 'qa' ? '输入客户问题，例如：录视频没声音怎么办' : '输入说明书关键词，例如：录音电平'}
+                placeholder={
+                  mode === 'qa'
+                    ? current.category === 'lens'
+                      ? `针对 ${current.name} 提问，例如：防抖 O.I.S. 怎么开关`
+                      : `针对 ${current.name} 提问，例如：录视频没声音怎么办`
+                    : current.category === 'lens'
+                      ? `在 ${current.model} 说明书中搜索关键词，例如：O.I.S.、滤镜尺寸`
+                      : `在 ${current.model} 说明书中搜索关键词，例如：录音电平`
+                }
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && submit()}
               />
@@ -440,9 +756,9 @@ export default function App() {
 
           {mode === 'qa' && !answer && !busy && (
             <div className="quick-row">
-              <span className="quick-label">常见咨询：</span>
+              <span className="quick-label">{current.category === 'lens' ? '镜头常见咨询：' : '常见咨询：'}</span>
               <div className="quick-chips">
-                {QUICK_QUESTIONS.map((q) => (
+                {quickQuestions.map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -461,7 +777,7 @@ export default function App() {
         {mode === 'qa' && productHistory.length > 0 && (
           <details className="history">
             <summary>
-              <span>最近提问记录</span>
+              <span>{current.model} 最近提问记录</span>
               <span className="count-badge">{productHistory.length}</span>
             </summary>
             <div className="history-body">
@@ -476,7 +792,7 @@ export default function App() {
                 ))}
               </ul>
               <div className="history-footer">
-                <button className="ghost danger-ghost" onClick={clearHistory}>清空历史记录</button>
+                <button className="ghost danger-ghost" onClick={clearHistory}>清空当前产品记录</button>
               </div>
             </div>
           </details>
@@ -574,7 +890,11 @@ export default function App() {
         {hits && hits.length === 0 && (
           <div className="empty-card">
             <div className="empty-title">{NOT_FOUND}</div>
-            <p className="meta">建议尝试更简短的菜单术语或常见功能词（如：录音电平、蓝牙、重设、AF模式）。</p>
+            <p className="meta">
+              {current.category === 'lens'
+                ? '建议尝试更简短的镜头术语或规格词（如：O.I.S.、AF/MF、对焦环、滤镜尺寸、最近对焦距离）。'
+                : '建议尝试更简短的菜单术语或常见功能词（如：录音电平、蓝牙、重设、AF模式）。'}
+            </p>
           </div>
         )}
 
@@ -601,7 +921,7 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        <span>Panasonic LUMIX {current.model} · 官方说明书检索与客服辅助系统</span>
+        <span>Panasonic LUMIX 相机与镜头官方说明书库 · 当前查阅：{current.name}（{current.model}）</span>
         <span>所有结论请以原页图为最终准绳</span>
       </footer>
 

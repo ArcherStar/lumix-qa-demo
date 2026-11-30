@@ -163,5 +163,7 @@ export class Bm25Index {
 }
 
 export function pageImageUrl(product: string, doc: number, page: number): string {
-  return `${import.meta.env.BASE_URL}data/${product}/pages/${doc}_${String(page).padStart(4, '0')}.webp`
+  const assetsBase = (import.meta.env.VITE_ASSETS_URL as string | undefined)?.replace(/\/+$/, '')
+  const prefix = assetsBase ? `${assetsBase}/` : import.meta.env.BASE_URL
+  return `${prefix}data/${product}/pages/${doc}_${String(page).padStart(4, '0')}.webp`
 }

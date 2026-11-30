@@ -146,6 +146,26 @@ h1 {
   gap: 6px;
 }
 
+.library-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.library-stat {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: rgba(0, 91, 172, 0.28);
+  border: 1px solid rgba(147, 197, 253, 0.26);
+  color: #dbeafe;
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -197,6 +217,370 @@ h1 {
   margin: 0 auto;
   padding: 22px 20px 40px;
   flex: 1;
+}
+
+/* 全系相机与镜头说明书目录 */
+.catalog-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.catalog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.catalog-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.catalog-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.catalog-title-row h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.catalog-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panasonic-blue-tint);
+  color: var(--panasonic-blue);
+}
+
+.catalog-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.catalog-body {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.catalog-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.category-tabs {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.category-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.category-tabs button:hover:not(.on) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.category-tabs button.on {
+  background: var(--lumix-dark);
+  color: #ffffff;
+}
+
+.tab-num {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.08);
+  color: inherit;
+}
+
+.category-tabs button.on .tab-num {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.catalog-search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+  max-width: 340px;
+  display: flex;
+  align-items: center;
+}
+
+.catalog-search-icon {
+  position: absolute;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.catalog-search-wrap input {
+  width: 100%;
+  padding: 8px 32px 8px 33px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.catalog-search-wrap input:focus {
+  background: #ffffff;
+  border-color: var(--panasonic-blue-mid);
+}
+
+.clear-input.small {
+  width: 19px;
+  height: 19px;
+  right: 8px;
+  font-size: 13px;
+}
+
+.mount-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mount-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.mount-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.mount-chip:hover:not(.on) {
+  border-color: var(--panasonic-blue-mid);
+  color: var(--panasonic-blue);
+}
+
+.mount-chip.on {
+  border-color: var(--panasonic-blue);
+  background: var(--panasonic-blue-tint);
+  color: var(--panasonic-blue);
+  font-weight: 600;
+}
+
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.product-card {
+  text-align: left;
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.product-card:hover:not(:disabled) {
+  border-color: var(--panasonic-blue-mid);
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+}
+
+.product-card.is-active {
+  border-color: var(--panasonic-blue);
+  background: var(--panasonic-blue-tint);
+  box-shadow: 0 2px 10px rgba(0, 65, 150, 0.12);
+}
+
+.product-card:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.product-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cat-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+
+.cat-tag.is-camera {
+  background: var(--panasonic-blue);
+  color: #ffffff;
+}
+
+.cat-tag.is-lens {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.mount-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.07);
+  color: var(--text-secondary);
+}
+
+.active-tag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--panasonic-blue);
+}
+
+.product-card-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.product-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.product-card-model {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.catalog-empty {
+  padding: 18px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.catalog-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.catalog-empty-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.active-product-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.active-product-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.active-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.active-name {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.active-code {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.active-pages {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 /* 查询控制台卡片 */
@@ -1019,6 +1403,10 @@ pre {
     align-items: flex-start;
   }
 
+  .library-pills {
+    justify-content: flex-start;
+  }
+
   h1 {
     font-size: 19px;
   }
@@ -1027,8 +1415,18 @@ pre {
     padding: 14px 12px 28px;
   }
 
+  .catalog-card,
   .console-card {
     padding: 14px;
+  }
+
+  .catalog-search-wrap {
+    max-width: none;
+    width: 100%;
+  }
+
+  .product-grid {
+    grid-template-columns: 1fr;
   }
 
   .bar {
@@ -1055,8 +1453,3 @@ pre {
     padding: 8px;
   }
 }
-
-.product-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-.product-row label { font-size: 14px; font-weight: 600; color: #374151; white-space: nowrap; }
-.product-row select { flex: 1; max-width: 420px; padding: 9px 12px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; font-size: 15px; color: #1f2328; }
-.product-row select:disabled { opacity: .6; }

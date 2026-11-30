@@ -3,6 +3,16 @@
   "id": "s5m2",
   "name": "松下 LUMIX S5M2",
   "model": "DC-S5M2",
+  "category": "camera",
+  "mount": "L",
+  "series": "LUMIX S 全画幅",
+  "aliases": [
+   "DC-S5M2",
+   "S5M2",
+   "S5II"
+  ],
+  "version": "",
+  "date": "",
   "pages": 849
  }
 ]
