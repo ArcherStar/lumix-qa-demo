@@ -1055,3 +1055,8 @@ pre {
     padding: 8px;
   }
 }
+
+.product-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.product-row label { font-size: 14px; font-weight: 600; color: #374151; white-space: nowrap; }
+.product-row select { flex: 1; max-width: 420px; padding: 9px 12px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; font-size: 15px; color: #1f2328; }
+.product-row select:disabled { opacity: .6; }

@@ -1,4 +1,4 @@
-import { ANSWER_SYSTEM, REWRITE_SYSTEM } from './prompts'
+import { rewriteSystem, answerSystem } from './prompts'
 
 export interface Env {
   UPSTREAM_BASE_URL: string
@@ -92,6 +92,34 @@ async function callUpstream(env: Env, system: string, user: string, maxTokens: n
   throw new Error('upstream ' + lastErr)
 }
 
+// TEMP-PROBE-START
+async function probeUpstream(env: Env, question: string): Promise<unknown> {
+  const base = env.UPSTREAM_BASE_URL.replace(/\/+$/, '')
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.UPSTREAM_API_KEY }
+  const q = question
+  const msgs = [{ role: 'user', content: q }]
+  const variants: { name: string; path: string; body: unknown }[] = [
+    { name: 'plain', path: '/chat/completions', body: { model: env.MODEL, max_tokens: 400, messages: msgs } },
+    { name: 'chat_tools_web_search', path: '/chat/completions', body: { model: env.MODEL, max_tokens: 400, messages: msgs, tools: [{ type: 'web_search' }] } },
+    { name: 'chat_web_search_options', path: '/chat/completions', body: { model: env.MODEL, max_tokens: 400, messages: msgs, web_search_options: {} } },
+    { name: 'responses_web_search', path: '/responses', body: { model: env.MODEL, input: q, tools: [{ type: 'web_search' }], max_output_tokens: 600 } },
+    { name: 'responses_web_search_preview', path: '/responses', body: { model: env.MODEL, input: q, tools: [{ type: 'web_search_preview' }], max_output_tokens: 600 } },
+  ]
+  const out: Record<string, unknown> = {}
+  for (const v of variants) {
+    const t0 = Date.now()
+    try {
+      const res = await fetch(base + v.path, { method: 'POST', headers, body: JSON.stringify(v.body) })
+      const txt = await res.text()
+      out[v.name] = { status: res.status, ms: Date.now() - t0, head: txt.slice(0, 700), hasUrl: /https?:\/\//.test(txt), hasAnnotations: /annotations|url_citation|web_search_call/.test(txt) }
+    } catch (e) {
+      out[v.name] = { error: String(e).slice(0, 120) }
+    }
+  }
+  return out
+}
+// TEMP-PROBE-END
+
 function parseKeywords(raw: string): string[] {
   const m = raw.match(/\{[\s\S]*\}/)
   if (!m) return []
@@ -118,8 +146,10 @@ export default {
     }
     const question = typeof body.question === 'string' ? body.question.trim() : ''
     if (!question || question.length > MAX_QUESTION) return json(env, { error: 'bad_question' }, 400)
+    const rawProduct = typeof body.product === 'string' ? body.product.trim() : ''
+    const product = rawProduct && rawProduct.length <= 40 && !/[<>{}`"]/.test(rawProduct) && !rawProduct.includes('\n') ? rawProduct : '松下 LUMIX 相机'
     const action = body.action
-    if (action !== 'rewrite' && action !== 'answer') return json(env, { error: 'bad_action' }, 400)
+    if (action !== 'rewrite' && action !== 'answer' && action !== 'probe') return json(env, { error: 'bad_action' }, 400)
     const snippets = action === 'answer' ? parseSnippets(body.snippets) : null
     if (action === 'answer' && !snippets) return json(env, { error: 'bad_snippets' }, 400)
 
@@ -132,14 +162,16 @@ export default {
     const verdict = (await lim.json()) as { ok: boolean; reason?: string }
     if (!verdict.ok) return json(env, { error: 'rate_limited', reason: verdict.reason }, 429)
 
+    if (action === 'probe') return json(env, await probeUpstream(env, question))
+
     try {
       if (action === 'rewrite') {
-        const raw = await callUpstream(env, REWRITE_SYSTEM, question, 200)
+        const raw = await callUpstream(env, rewriteSystem(product), question, 200)
         return json(env, { keywords: parseKeywords(raw) })
       }
       const ctx = (snippets as Snippet[]).map((s) => '[' + s.n + '] （第 ' + s.page + ' 页）' + s.text).join('\n\n')
       const user = '说明书片段：\n' + ctx + '\n\n客服的问题：' + question
-      const text = await callUpstream(env, ANSWER_SYSTEM, user, 500)
+      const text = await callUpstream(env, answerSystem(product), user, 500)
       return json(env, { text })
     } catch {
       return json(env, { error: 'upstream_failed' }, 502)

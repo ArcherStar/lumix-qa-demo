@@ -1,6 +1,7 @@
 import argparse
 import json
 import pathlib
+import re
 
 import pymupdf
 
@@ -93,6 +94,28 @@ def ingest(pid, info, args):
     print('index.json bytes:', (out / 'index.json').stat().st_size)
 
 
+def model_of(fn, pid):
+    m = re.search(r'[A-Za-z]{1,4}-[A-Za-z0-9]+', fn)
+    return m.group(0).upper() if m else pid.upper()
+
+
+def discover(products):
+    known = {f for p in products.values() for f in p['files']}
+    added = []
+    for pdf in sorted((ROOT / 'Manual').glob('*.pdf')):
+        if pdf.name in known:
+            continue
+        model = model_of(pdf.name, pdf.stem)
+        pid = re.sub(r'[^a-z0-9]+', '-', model.lower()).strip('-') or 'product'
+        base, k = pid, 2
+        while pid in products:
+            pid = base + '-' + str(k)
+            k += 1
+        products[pid] = {'name': '松下 LUMIX ' + model, 'model': model, 'files': [pdf.name], 'version': '', 'date': ''}
+        added.append(pid)
+    return added
+
+
 def main():
     pymupdf.TOOLS.mupdf_display_errors(False)
     ap = argparse.ArgumentParser()
@@ -101,9 +124,23 @@ def main():
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--limit', type=int, default=0)
     args = ap.parse_args()
-    products = json.loads((ROOT / 'Manual' / 'products.json').read_text(encoding='utf-8'))
+    pf = ROOT / 'Manual' / 'products.json'
+    products = json.loads(pf.read_text(encoding='utf-8'))
+    for pid in discover(products):
+        print('新登记机型:', pid, products[pid]['files'])
+    for pid, info in products.items():
+        info.setdefault('model', model_of(info['files'][0], pid))
+    pf.write_text(json.dumps(products, ensure_ascii=False, indent=2), encoding='utf-8')
     for pid in ([args.product] if args.product else list(products)):
         ingest(pid, products[pid], args)
+    listing = []
+    for pid, info in products.items():
+        ip = ROOT / 'web' / 'public' / 'data' / pid / 'index.json'
+        if ip.exists():
+            idx = json.loads(ip.read_text(encoding='utf-8'))
+            listing.append({'id': pid, 'name': info.get('name', pid), 'model': info['model'], 'pages': sum(x['pages'] for x in idx['docs'])})
+    (ROOT / 'web' / 'public' / 'data' / 'products.json').write_text(json.dumps(listing, ensure_ascii=False, indent=1), encoding='utf-8')
+    print('products.json:', [x['id'] for x in listing])
 
 
 if __name__ == '__main__':

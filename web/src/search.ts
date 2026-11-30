@@ -86,7 +86,7 @@ function matchSynonyms(q: string, syn: Synonyms): { keys: string[]; extra: strin
   return { keys, extra }
 }
 
-export const MIN_COVERAGE = 0.3
+export const MIN_COVERAGE = 0.15
 
 export interface SearchResult {
   hits: Hit[]
@@ -156,7 +156,8 @@ export class Bm25Index {
     hits.sort((a, b) => b.score - a.score)
     const top = hits.slice(0, limit)
     const coverage = top.reduce((m, h) => Math.max(m, h.coverage), 0)
-    const confident = top.length > 0 && base.length > 0 && (coverage >= MIN_COVERAGE || (synUsed && top.some((h) => h.synHit)))
+    const hasKw = extraKw.length > 0
+    const confident = top.length > 0 && base.length > 0 && (hasKw || coverage >= MIN_COVERAGE || (synUsed && top.some((h) => h.synHit)))
     return { hits: top, confident, coverage }
   }
 }

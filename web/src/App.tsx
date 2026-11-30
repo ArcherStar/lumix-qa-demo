@@ -3,7 +3,16 @@ import { Bm25Index, pageImageUrl } from './search'
 import type { Hit, ManualIndex, Synonyms } from './search'
 import { ApiError, askAnswer, askRewrite, describeError } from './api'
 
-const PRODUCT = 's5m2'
+const PRODUCT_KEY = 'lumix_qa_product'
+
+interface ProductInfo {
+  id: string
+  name: string
+  model: string
+  pages: number
+}
+
+const FALLBACK_PRODUCTS: ProductInfo[] = [{ id: 's5m2', name: '松下 LUMIX S5M2', model: 'DC-S5M2', pages: 849 }]
 const BASE = import.meta.env.BASE_URL
 const NOT_FOUND = '说明书中未找到相关内容'
 const MAX_SOURCES = 4
@@ -37,6 +46,7 @@ interface View {
 
 interface HistoryItem {
   q: string
+  p?: string
   ts: number
   answer: Answer
 }
@@ -83,7 +93,6 @@ function checkAnswer(raw: string, sources: Source[]): { text: string; cited: num
 }
 
 export default function App() {
-  const [index, setIndex] = useState<ManualIndex | null>(null)
   const [syn, setSyn] = useState<Synonyms>({})
   const [error, setError] = useState('')
   const [mode, setMode] = useState<Mode>('qa')
@@ -97,20 +106,48 @@ export default function App() {
   const [zoomed, setZoomed] = useState(false)
   const [saved, setSaved] = useState<Record<Mode, View>>({ qa: EMPTY_VIEW, search: EMPTY_VIEW })
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory)
+  const [products, setProducts] = useState<ProductInfo[]>(FALLBACK_PRODUCTS)
+  const [productId, setProductId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(PRODUCT_KEY) || 's5m2'
+    } catch {
+      return 's5m2'
+    }
+  })
+  const [indexes, setIndexes] = useState<Record<string, ManualIndex>>({})
+  const index = indexes[productId] ?? null
 
   useEffect(() => {
-    Promise.all([
-      fetch(`${BASE}data/${PRODUCT}/index.json`).then((r) => r.json()),
-      fetch(`${BASE}data/synonyms.json`).then((r) => r.json()).catch(() => ({})),
-    ])
-      .then(([idx, s]) => {
-        setIndex(idx)
-        setSyn(s)
+    fetch(`${BASE}data/products.json`)
+      .then((r) => r.json())
+      .then((list: ProductInfo[]) => {
+        if (Array.isArray(list) && list.length) {
+          setProducts(list)
+          setProductId((cur) => (list.some((x) => x.id === cur) ? cur : list[0].id))
+        }
       })
-      .catch((e) => setError(String(e)))
+      .catch(() => {})
+    fetch(`${BASE}data/synonyms.json`)
+      .then((r) => r.json())
+      .then(setSyn)
+      .catch(() => {})
   }, [])
 
+  useEffect(() => {
+    if (indexes[productId]) return
+    setError('')
+    fetch(`${BASE}data/${productId}/index.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status)
+        return r.json()
+      })
+      .then((idx: ManualIndex) => setIndexes((prev) => ({ ...prev, [productId]: idx })))
+      .catch((e) => setError(String(e)))
+  }, [productId, indexes])
+
   const engine = useMemo(() => (index ? new Bm25Index(index.chunks) : null), [index])
+  const current = products.find((x) => x.id === productId) ?? products[0]
+  const productHistory = history.filter((h) => (h.p ?? 's5m2') === productId)
   const totalPages = index?.docs.reduce((sum, d) => sum + d.pages, 0) ?? 0
   const viewerMaxPages = index?.docs[viewer?.doc ?? 0]?.pages ?? 0
 
@@ -139,6 +176,19 @@ export default function App() {
     setCopied(false)
   }
 
+  function changeProduct(id: string) {
+    if (id === productId || busy) return
+    setProductId(id)
+    try {
+      localStorage.setItem(PRODUCT_KEY, id)
+    } catch {
+      // 忽略
+    }
+    setSaved({ qa: EMPTY_VIEW, search: EMPTY_VIEW })
+    setQuery('')
+    reset()
+  }
+
   function switchMode(next: Mode) {
     if (next === mode || busy) return
     const target = saved[next]
@@ -153,7 +203,7 @@ export default function App() {
 
   function addHistory(q: string, a: Answer) {
     setHistory((prev) => {
-      const next = [{ q, ts: Date.now(), answer: a }, ...prev.filter((h) => h.q !== q)].slice(0, HISTORY_MAX)
+      const next = [{ q, p: productId, ts: Date.now(), answer: a }, ...prev.filter((h) => !(h.q === q && (h.p ?? 's5m2') === productId))].slice(0, HISTORY_MAX)
       saveHistory(next)
       return next
     })
@@ -177,32 +227,32 @@ export default function App() {
     if (!engine || !q) return
     reset()
     const r = engine.search(q, 8, syn)
-    setHits(r.confident ? r.hits : [])
+    setHits(r.hits)
+    if (r.hits.length > 0 && !r.confident) setNote('相关度较低，以下结果仅供参考，请核对原文')
   }
 
   async function runAsk(overrideQuery?: string) {
     const q = (overrideQuery ?? query).trim()
     if (!engine || !q || busy) return
     reset()
-    const first = engine.search(q, 8, syn)
-    if (!first.confident) {
-      setAnswer({ text: NOT_FOUND, sources: [], cited: [], uncited: false })
-      return
-    }
-    let fallback: Hit[] = first.hits
     setBusy(true)
+    let fallback: Hit[] = []
     try {
-      let result = first
+      let kw: string[] = []
       try {
-        const kw = await askRewrite(q)
-        if (kw.length) result = engine.search(q, 8, syn, kw)
+        kw = await askRewrite(q, current.name)
       } catch (e) {
         if (e instanceof ApiError && (e.status === 429 || e.reason === 'not_configured')) throw e
       }
+      const result = engine.search(q, 8, syn, kw)
       fallback = result.hits
+      if (result.hits.length === 0) {
+        setAnswer({ text: NOT_FOUND, sources: [], cited: [], uncited: false })
+        return
+      }
       const sources = result.hits.slice(0, MAX_SOURCES).map((hit, i) => ({ n: i + 1, hit }))
       const snippets = sources.map((s) => ({ n: s.n, page: s.hit.chunk.label, text: s.hit.chunk.text }))
-      const raw = await askAnswer(q, snippets)
+      const raw = await askAnswer(q, snippets, current.name)
       const checked = checkAnswer(raw, sources)
       if (!checked) {
         setHits(fallback)
@@ -210,9 +260,9 @@ export default function App() {
         return
       }
       setAnswer({ ...checked, sources })
-      addHistory(q, { ...checked, sources })
+      if (checked.text !== NOT_FOUND) addHistory(q, { ...checked, sources })
     } catch (e) {
-      setHits(fallback)
+      setHits(fallback.length ? fallback : engine.search(q, 8, syn).hits)
       setNote(describeError(e) + '，已改为显示说明书原文')
     } finally {
       setBusy(false)
@@ -273,7 +323,7 @@ export default function App() {
     const body = a.text.replace(/\s*\[\d+\]/g, '')
     const pages = a.cited.map((n) => a.sources.find((s) => s.n === n)?.hit.chunk.label).filter(Boolean)
     const uniq = [...new Set(pages)]
-    const text = body + '\n\n依据：' + (index?.name ?? 'S5M2') + '说明书 第 ' + uniq.join('、') + ' 页'
+    const text = body + '\n\n依据：' + (index?.name ?? current.name) + '说明书 第 ' + uniq.join('、') + ' 页'
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
@@ -298,9 +348,9 @@ export default function App() {
                 <span className="rec-dot" aria-hidden="true" />
                 LUMIX
               </span>
-              <span className="model-badge">DC-S5M2</span>
+              <span className="model-badge">{current.model}</span>
             </div>
-            <h1>{index?.name ?? '松下 LUMIX S5M2'} 说明书智能问答助手</h1>
+            <h1>松下 LUMIX 说明书智能问答助手</h1>
           </div>
           <div className="meta-panel">
             <div className={`status-pill ${error ? 'is-error' : index ? 'is-ready' : 'is-loading'}`}>
@@ -317,6 +367,17 @@ export default function App() {
 
       <main className="app">
         <section className="console-card" aria-label="说明书查询控制台">
+          <div className="product-row">
+            <label htmlFor="product-select">选择机型</label>
+            <select id="product-select" value={productId} disabled={busy} onChange={(e) => changeProduct(e.target.value)}>
+              {products.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="console-head">
             <div className="tabs" role="tablist" aria-label="查询模式">
               <button
@@ -397,15 +458,15 @@ export default function App() {
           )}
         </section>
 
-        {mode === 'qa' && history.length > 0 && (
+        {mode === 'qa' && productHistory.length > 0 && (
           <details className="history">
             <summary>
               <span>最近提问记录</span>
-              <span className="count-badge">{history.length}</span>
+              <span className="count-badge">{productHistory.length}</span>
             </summary>
             <div className="history-body">
               <ul>
-                {history.map((h, i) => (
+                {productHistory.map((h, i) => (
                   <li key={h.ts + '-' + i}>
                     <button className="history-item" onClick={() => openHistory(h)}>
                       <span className="history-q">{h.q}</span>
@@ -431,7 +492,7 @@ export default function App() {
         {!index && !error && (
           <div className="loading-card">
             <span className="spinner dark" aria-hidden="true" />
-            <span>正在加载 DC-S5M2 官方说明书索引…</span>
+            <span>{`正在加载 ${current.model} 官方说明书索引…`}</span>
           </div>
         )}
 
@@ -540,7 +601,7 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        <span>Panasonic LUMIX DC-S5M2 · 官方说明书检索与客服辅助系统</span>
+        <span>Panasonic LUMIX {current.model} · 官方说明书检索与客服辅助系统</span>
         <span>所有结论请以原页图为最终准绳</span>
       </footer>
 
@@ -565,7 +626,7 @@ export default function App() {
               </div>
             </div>
             <div className="panel-img-wrap">
-              <img src={pageImageUrl(PRODUCT, viewer.doc, viewer.page)} alt={`第 ${viewer.page} 页`} />
+              <img src={pageImageUrl(productId, viewer.doc, viewer.page)} alt={`第 ${viewer.page} 页`} />
             </div>
           </div>
         </div>

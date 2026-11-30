@@ -41,13 +41,13 @@ async function post<T>(body: unknown): Promise<T> {
   }
 }
 
-export async function askRewrite(question: string): Promise<string[]> {
-  const r = await post<{ keywords?: string[] }>({ action: 'rewrite', question })
+export async function askRewrite(question: string, product = ''): Promise<string[]> {
+  const r = await post<{ keywords?: string[] }>({ action: 'rewrite', question, product })
   return Array.isArray(r.keywords) ? r.keywords : []
 }
 
-export async function askAnswer(question: string, snippets: Snippet[]): Promise<string> {
-  const r = await post<{ text?: string }>({ action: 'answer', question, snippets })
+export async function askAnswer(question: string, snippets: Snippet[], product = ''): Promise<string> {
+  const r = await post<{ text?: string }>({ action: 'answer', question, snippets, product })
   return r.text ?? ''
 }
 
