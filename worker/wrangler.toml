@@ -7,7 +7,7 @@ compatibility_date = "2025-01-01"
 UPSTREAM_BASE_URL = "https://www.hudawanghuge.com/v1"
 MODEL = "gpt-5.6-terra"
 # 页面部署后改成 GitHub Pages 的域名，例如 https://用户名.github.io
-ALLOWED_ORIGIN = "*"
+ALLOWED_ORIGIN = "https://archerstar.github.io"
 # 以下计数的是对中转站的调用次数，一次提问约消耗 2 次
 DAILY_LIMIT = "6000"
 IP_PER_MIN = "20"
