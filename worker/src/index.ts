@@ -122,7 +122,7 @@ export default {
       }
       const ctx = (snippets as Snippet[]).map((s) => '[' + s.n + '] （第 ' + s.page + ' 页）' + s.text).join('\n\n')
       const user = '说明书片段：\n' + ctx + '\n\n客服的问题：' + question
-      const text = await callUpstream(env, ANSWER_SYSTEM, user, 800)
+      const text = await callUpstream(env, ANSWER_SYSTEM, user, 500)
       return json(env, { text })
     } catch {
       return json(env, { error: 'upstream_failed' }, 502)

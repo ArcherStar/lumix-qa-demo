@@ -6,7 +6,7 @@ import { ApiError, askAnswer, askRewrite, describeError } from './api'
 const PRODUCT = 's5m2'
 const BASE = import.meta.env.BASE_URL
 const NOT_FOUND = '说明书中未找到相关内容'
-const MAX_SOURCES = 6
+const MAX_SOURCES = 4
 
 type Mode = 'qa' | 'search'
 
@@ -30,7 +30,7 @@ function checkAnswer(raw: string, sources: Source[]): { text: string; cited: num
   for (const m of t.matchAll(/\[(\d+)\]/g)) if (valid.has(Number(m[1]))) cited.add(Number(m[1]))
   if (cited.size === 0) return null
   const text = t.replace(/\[(\d+)\]/g, (s, d) => (valid.has(Number(d)) ? s : ''))
-  const uncited = text.split('\n').some((ln) => ln.replace(/\[\d+\]/g, '').trim().length > 8 && !/\[\d+\]/.test(ln))
+  const uncited = text.split('\n').some((ln) => ln.replace(/\[\d+\]/g, '').trim().length > 8 && !/\[\d+\]/.test(ln) && !ln.includes('请对照原页图'))
   return { text, cited: [...cited].sort((a, b) => a - b), uncited }
 }
 
