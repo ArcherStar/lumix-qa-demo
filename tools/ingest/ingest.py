@@ -103,6 +103,17 @@ def model_of(fn, pid):
     return m.group(0).upper() if m else pid.upper()
 
 
+def meta_of(short):
+    u = short.upper()
+    if u.startswith('S'):
+        return 'L', 'LUMIX S 全画幅'
+    if u.startswith('G'):
+        return 'M43', 'LUMIX G 微型四三'
+    if u.startswith('L'):
+        return 'fixed', 'LUMIX L 固定镜头'
+    return 'L', 'LUMIX'
+
+
 def discover(products):
     known = {f for p in products.values() for f in p['files']}
     added = []
@@ -119,7 +130,8 @@ def discover(products):
         alias = [model, short]
         if 'M2' in short.upper():
             alias.append(re.sub('M2', 'II', short, flags=re.I))
-        products[pid] = {'name': '松下 LUMIX ' + short, 'model': model, 'files': [pdf.name], 'version': '', 'date': '', 'category': 'camera', 'mount': 'L', 'series': 'LUMIX S 全画幅', 'aliases': alias}
+        mount, series = meta_of(short)
+        products[pid] = {'name': '松下 LUMIX ' + short, 'model': model, 'files': [pdf.name], 'version': '', 'date': '', 'category': 'camera', 'mount': mount, 'series': series, 'aliases': alias}
         added.append(pid)
     return added
 

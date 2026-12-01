@@ -108,5 +108,58 @@
    "DC-S9",
    "S9"
   ]
+ },
+ {
+  "id": "g100d",
+  "name": "松下 LUMIX G100D",
+  "model": "DC-G100D",
+  "pages": 492,
+  "category": "camera",
+  "mount": "M43",
+  "series": "LUMIX G 微型四三",
+  "aliases": [
+   "DC-G100D",
+   "G100D"
+  ]
+ },
+ {
+  "id": "g9m2",
+  "name": "松下 LUMIX G9M2",
+  "model": "DC-G9M2",
+  "pages": 877,
+  "category": "camera",
+  "mount": "M43",
+  "series": "LUMIX G 微型四三",
+  "aliases": [
+   "DC-G9M2",
+   "G9M2",
+   "G9II"
+  ]
+ },
+ {
+  "id": "gh7",
+  "name": "松下 LUMIX GH7",
+  "model": "DC-GH7",
+  "pages": 1044,
+  "category": "camera",
+  "mount": "M43",
+  "series": "LUMIX G 微型四三",
+  "aliases": [
+   "DC-GH7",
+   "GH7"
+  ]
+ },
+ {
+  "id": "l10",
+  "name": "松下 LUMIX L10",
+  "model": "DC-L10",
+  "pages": 825,
+  "category": "camera",
+  "mount": "fixed",
+  "series": "LUMIX L 固定镜头",
+  "aliases": [
+   "DC-L10",
+   "L10"
+  ]
  }
 ]
