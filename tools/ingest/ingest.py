@@ -21,6 +21,10 @@ def page_lines(text, page_no):
     return heading, body
 
 
+def body_text_dots(body):
+    return sum(x.count('.....') for x in body)
+
+
 def paragraphs(lines):
     paras = []
     step = None
@@ -68,7 +72,7 @@ def ingest(pid, info, args):
             no = i + 1
             label = page.get_label() or str(no)
             heading, body = page_lines(page.get_text(), no)
-            if heading == '目录':
+            if heading == '目录' or sum(1 for x in body if '.....' in x) >= 8 or body_text_dots(body) >= 8:
                 toc_pages.append(no)
                 continue
             paras = paragraphs(body)
@@ -106,12 +110,16 @@ def discover(products):
         if pdf.name in known:
             continue
         model = model_of(pdf.name, pdf.stem)
-        pid = re.sub(r'[^a-z0-9]+', '-', model.lower()).strip('-') or 'product'
+        short = re.sub(r'^DC-', '', model, flags=re.I)
+        pid = re.sub(r'[^a-z0-9]+', '-', short.lower()).strip('-') or 'product'
         base, k = pid, 2
         while pid in products:
             pid = base + '-' + str(k)
             k += 1
-        products[pid] = {'name': '松下 LUMIX ' + model, 'model': model, 'files': [pdf.name], 'version': '', 'date': ''}
+        alias = [model, short]
+        if 'M2' in short.upper():
+            alias.append(re.sub('M2', 'II', short, flags=re.I))
+        products[pid] = {'name': '松下 LUMIX ' + short, 'model': model, 'files': [pdf.name], 'version': '', 'date': '', 'category': 'camera', 'mount': 'L', 'series': 'LUMIX S 全画幅', 'aliases': alias}
         added.append(pid)
     return added
 
@@ -138,7 +146,11 @@ def main():
         ip = ROOT / 'web' / 'public' / 'data' / pid / 'index.json'
         if ip.exists():
             idx = json.loads(ip.read_text(encoding='utf-8'))
-            listing.append({'id': pid, 'name': info.get('name', pid), 'model': info['model'], 'pages': sum(x['pages'] for x in idx['docs'])})
+            item = {'id': pid, 'name': info.get('name', pid), 'model': info['model'], 'pages': sum(x['pages'] for x in idx['docs'])}
+            for k in ('category', 'mount', 'series', 'aliases', 'version', 'date'):
+                if info.get(k):
+                    item[k] = info[k]
+            listing.append(item)
     (ROOT / 'web' / 'public' / 'data' / 'products.json').write_text(json.dumps(listing, ensure_ascii=False, indent=1), encoding='utf-8')
     print('products.json:', [x['id'] for x in listing])
 
