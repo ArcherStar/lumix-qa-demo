@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import AdminDialog from './AdminDialog'
 import { Bm25Index, pageImageUrl } from './search'
 import type { Hit, ManualIndex, Synonyms } from './search'
 import { ApiError, askAnswer, askRewrite, describeError } from './api'
@@ -922,7 +923,10 @@ export default function App() {
 
       <footer className="footer">
         <span>Panasonic LUMIX 相机与镜头官方说明书库 · 当前查阅：{current.name}（{current.model}）</span>
-        <span>所有结论请以原页图为最终准绳</span>
+        <div className="footer-actions">
+          <span>所有结论请以原页图为最终准绳</span>
+          <AdminDialog />
+        </div>
       </footer>
 
       {viewer && (

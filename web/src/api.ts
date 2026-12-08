@@ -1,6 +1,6 @@
-const API = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ?? ''
+export const apiBaseUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') ?? ''
 
-export const apiConfigured = API !== ''
+export const apiConfigured = apiBaseUrl !== ''
 
 export interface Snippet {
   n: number
@@ -24,7 +24,7 @@ async function post<T>(body: unknown): Promise<T> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 30000)
   try {
-    const res = await fetch(API + '/api', {
+    const res = await fetch(apiBaseUrl + '/api', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

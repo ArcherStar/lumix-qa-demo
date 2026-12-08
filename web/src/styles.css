@@ -1393,6 +1393,123 @@ pre {
   color: var(--text-muted);
 }
 
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.admin-entry,
+.admin-close {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: var(--text-muted);
+  font: inherit;
+}
+
+.admin-entry {
+  padding: 3px 0;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.admin-entry:hover,
+.admin-close:hover {
+  color: var(--panasonic-blue);
+}
+
+.admin-dialog {
+  width: min(440px, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+  overflow: auto;
+  padding: 22px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.admin-dialog::backdrop {
+  background: rgb(10 17 31 / 55%);
+}
+
+.admin-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.admin-heading h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.admin-close {
+  padding: 0 4px;
+  font-size: 24px;
+}
+
+.admin-dialog form {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.admin-dialog input {
+  width: 100%;
+  padding: 8px 10px;
+  color: var(--text);
+  font: inherit;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.admin-dialog form button {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.admin-hint {
+  margin: 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.admin-feedback {
+  padding: 9px 10px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  background: var(--panasonic-blue-tint);
+  border-radius: var(--radius-sm);
+}
+
+.admin-feedback.is-error {
+  background: var(--err-bg);
+  color: var(--err-text);
+}
+
+.admin-password-change {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.admin-password-change summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+.admin-logout {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
 @media (max-width: 640px) {
   .topbar-inner {
     padding: 16px 14px 18px;

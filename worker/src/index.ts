@@ -1,9 +1,12 @@
 import { rewriteSystem, answerSystem } from './prompts'
+import { handleAdmin } from './admin'
+import type { AdminBindings } from './admin'
+import { fetchCompletion, readCompletion, resolveSettings } from './settings'
+import type { ModelSettings } from './settings'
 
-export interface Env {
-  UPSTREAM_BASE_URL: string
-  UPSTREAM_API_KEY: string
-  MODEL: string
+export { ModelSettingsStore } from './settings'
+
+export interface Env extends AdminBindings {
   ALLOWED_ORIGIN?: string
   DAILY_LIMIT?: string
   IP_PER_MIN?: string
@@ -54,71 +57,30 @@ function parseSnippets(v: unknown): Snippet[] | null {
   return out
 }
 
-async function callUpstream(env: Env, system: string, user: string, maxTokens: number): Promise<string> {
-  const base = env.UPSTREAM_BASE_URL.replace(/\/+$/, '')
-  const body = JSON.stringify({
-    model: env.MODEL,
-    temperature: 0.1,
-    max_tokens: maxTokens,
-    stream: false,
-    messages: [
-      { role: 'system', content: system },
-      { role: 'user', content: user },
-    ],
-  })
+async function callUpstream(baseUrl: string, settings: ModelSettings, system: string, user: string, maxTokens: number): Promise<string> {
   let lastErr = 'unknown'
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 500 * attempt))
     try {
-      const res = await fetch(base + '/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.UPSTREAM_API_KEY },
-        body,
-      })
-      if (res.ok) {
-        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] }
-        const text = data.choices?.[0]?.message?.content?.trim() ?? ''
+      const response = await fetchCompletion(baseUrl, settings, [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ], maxTokens)
+      if (response.ok) {
+        const text = await readCompletion(response)
         if (text) return text
         lastErr = 'empty'
         continue
       }
-      lastErr = 'status ' + res.status
-      if (res.status < 500 && res.status !== 429) break
-    } catch (e) {
-      lastErr = 'network ' + String(e).slice(0, 80)
+      lastErr = 'status ' + response.status
+      if (response.status < 500 && response.status !== 429) break
+    } catch {
+      lastErr = 'network or invalid response'
     }
   }
   console.log('upstream failed: ' + lastErr)
   throw new Error('upstream ' + lastErr)
 }
-
-// TEMP-PROBE-START
-async function probeUpstream(env: Env, question: string): Promise<unknown> {
-  const base = env.UPSTREAM_BASE_URL.replace(/\/+$/, '')
-  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.UPSTREAM_API_KEY }
-  const q = question
-  const msgs = [{ role: 'user', content: q }]
-  const variants: { name: string; path: string; body: unknown }[] = [
-    { name: 'plain', path: '/chat/completions', body: { model: env.MODEL, max_tokens: 400, messages: msgs } },
-    { name: 'chat_tools_web_search', path: '/chat/completions', body: { model: env.MODEL, max_tokens: 400, messages: msgs, tools: [{ type: 'web_search' }] } },
-    { name: 'chat_web_search_options', path: '/chat/completions', body: { model: env.MODEL, max_tokens: 400, messages: msgs, web_search_options: {} } },
-    { name: 'responses_web_search', path: '/responses', body: { model: env.MODEL, input: q, tools: [{ type: 'web_search' }], max_output_tokens: 600 } },
-    { name: 'responses_web_search_preview', path: '/responses', body: { model: env.MODEL, input: q, tools: [{ type: 'web_search_preview' }], max_output_tokens: 600 } },
-  ]
-  const out: Record<string, unknown> = {}
-  for (const v of variants) {
-    const t0 = Date.now()
-    try {
-      const res = await fetch(base + v.path, { method: 'POST', headers, body: JSON.stringify(v.body) })
-      const txt = await res.text()
-      out[v.name] = { status: res.status, ms: Date.now() - t0, head: txt.slice(0, 700), hasUrl: /https?:\/\//.test(txt), hasAnnotations: /annotations|url_citation|web_search_call/.test(txt) }
-    } catch (e) {
-      out[v.name] = { error: String(e).slice(0, 120) }
-    }
-  }
-  return out
-}
-// TEMP-PROBE-END
 
 function parseKeywords(raw: string): string[] {
   const m = raw.match(/\{[\s\S]*\}/)
@@ -134,8 +96,9 @@ function parseKeywords(raw: string): string[] {
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env) })
     const url = new URL(req.url)
+    if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return handleAdmin(req, url, env)
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env) })
     if (req.method !== 'POST' || url.pathname !== '/api') return json(env, { error: 'not_found' }, 404)
 
     let body: Record<string, unknown>
@@ -149,7 +112,7 @@ export default {
     const rawProduct = typeof body.product === 'string' ? body.product.trim() : ''
     const product = rawProduct && rawProduct.length <= 40 && !/[<>{}`"]/.test(rawProduct) && !rawProduct.includes('\n') ? rawProduct : '松下 LUMIX 相机'
     const action = body.action
-    if (action !== 'rewrite' && action !== 'answer' && action !== 'probe') return json(env, { error: 'bad_action' }, 400)
+    if (action !== 'rewrite' && action !== 'answer') return json(env, { error: 'bad_action' }, 400)
     const snippets = action === 'answer' ? parseSnippets(body.snippets) : null
     if (action === 'answer' && !snippets) return json(env, { error: 'bad_snippets' }, 400)
 
@@ -162,16 +125,16 @@ export default {
     const verdict = (await lim.json()) as { ok: boolean; reason?: string }
     if (!verdict.ok) return json(env, { error: 'rate_limited', reason: verdict.reason }, 429)
 
-    if (action === 'probe') return json(env, await probeUpstream(env, question))
-
     try {
+      const settings = await resolveSettings(env)
+      if (!settings.apiKey) return json(env, { error: 'upstream_failed' }, 502)
       if (action === 'rewrite') {
-        const raw = await callUpstream(env, rewriteSystem(product), question, 200)
+        const raw = await callUpstream(env.UPSTREAM_BASE_URL, settings, rewriteSystem(product), question, 200)
         return json(env, { keywords: parseKeywords(raw) })
       }
       const ctx = (snippets as Snippet[]).map((s) => '[' + s.n + '] （第 ' + s.page + ' 页）' + s.text).join('\n\n')
       const user = '说明书片段：\n' + ctx + '\n\n客服的问题：' + question
-      const text = await callUpstream(env, answerSystem(product), user, 500)
+      const text = await callUpstream(env.UPSTREAM_BASE_URL, settings, answerSystem(product), user, 500)
       return json(env, { text })
     } catch {
       return json(env, { error: 'upstream_failed' }, 502)
